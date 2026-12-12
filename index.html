@@ -55,6 +55,7 @@ input[type=number]{width:90px}
 .rv{padding:10px 0;border-top:1px solid var(--bd);font-size:15px}
 .warn{background:var(--ngbg);color:var(--ng);padding:8px 12px;border-radius:8px;font-size:13px}
 label{font-size:14px;color:var(--sub)}
+.tx{width:100%;font:inherit;min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
 </style>
 <div id="bar"></div>
 <div id="app"></div>
@@ -62,7 +63,7 @@ label{font-size:14px;color:var(--sub)}
 <script type="module">
 const KEY='toeicquiz_v1';
 let S={decks:{},quizzes:[],active:null},mem=false,view={n:'home'},play=null,busy='';
-const sync={ready:false,user:null,st:'',err:'',pushDeck(){},pushStats(){},pushQuiz(){},delQuiz(){},login(){},logout(){}};
+const sync={ready:false,user:null,st:'',err:'',msg:'',emailAuth(){},reset(){},pushDeck(){},pushStats(){},pushQuiz(){},delQuiz(){},login(){},logout(){}};
 const MODES={mix:'ミックス',jp:'単語→意味',en:'意味→単語',cloze:'例文の穴埋め',review:'復習'};
 function load(){try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);S.decks=o.decks||{};S.quizzes=o.quizzes||[];S.active=o.active||null}}catch(e){mem=true}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){mem=true}}
@@ -264,8 +265,17 @@ function renderBar(){
   const b=$('bar');if(!b)return;
   if(!sync.ready||view.n==='play'){b.innerHTML='';return}
   if(!sync.user){
-    b.innerHTML=`<div class="card row" style="justify-content:space-between;margin:8px 0"><span class="sub">ログインすると端末間で履歴を同期できます</span><button class="sm pri" id="login">Googleでログイン</button></div>`;
-    $('login').onclick=()=>sync.login();
+    const e0=$('em')?$('em').value:'',p0=$('pw')?$('pw').value:'';
+    b.innerHTML=`<div class="card" style="margin:8px 0"><div class="sub" style="margin-bottom:8px">ログインすると端末間で履歴を同期できます</div>
+    <div style="display:grid;gap:8px"><input id="em" class="tx" type="email" autocomplete="username" placeholder="メールアドレス"><input id="pw" class="tx" type="password" autocomplete="current-password" placeholder="パスワード（6文字以上）">
+    <div class="row"><button class="sm pri" id="li">ログイン</button><button class="sm" id="su">新規登録</button><button class="sm" id="fg">パスワードを忘れた</button></div>
+    ${sync.msg?`<div class="warn">${esc(sync.msg)}</div>`:''}
+    <div><button class="sm" id="gl">Googleでログイン（PC向け）</button></div></div></div>`;
+    $('em').value=e0;$('pw').value=p0;
+    $('li').onclick=()=>sync.emailAuth($('em').value.trim(),$('pw').value,false);
+    $('su').onclick=()=>sync.emailAuth($('em').value.trim(),$('pw').value,true);
+    $('fg').onclick=()=>sync.reset($('em').value.trim());
+    $('gl').onclick=()=>sync.login();
   }else{
     const st={syncing:'同期中…',ok:'✓ 同期済み',err:'⚠ 同期できません（'+esc(sync.err)+'）'}[sync.st]||'';
     b.innerHTML=`<div class="row sub" style="justify-content:space-between;padding:4px 0"><span>${esc(sync.user.email)}　${st}</span><button class="sm" id="logout">ログアウト</button></div>`;
@@ -333,10 +343,13 @@ async function initSync(){
         else if(e.code!=='auth/popup-closed-by-user'&&e.code!=='auth/cancelled-popup-request'){sync.st='err';sync.err=e.code;renderBar()}
       }
     };
+    const emsg=c=>({'auth/invalid-credential':'メールアドレスまたはパスワードが違います','auth/wrong-password':'メールアドレスまたはパスワードが違います','auth/user-not-found':'メールアドレスまたはパスワードが違います','auth/email-already-in-use':'このメールアドレスは登録済みです。「ログイン」を押してください','auth/weak-password':'パスワードは6文字以上にしてください','auth/invalid-email':'メールアドレスの形式が正しくありません','auth/missing-password':'パスワードを入力してください','auth/operation-not-allowed':'Firebaseでメール/パスワードのログインが有効になっていません','auth/network-request-failed':'通信に失敗しました','auth/too-many-requests':'試行回数が多すぎます。しばらく待ってください'}[c]||'エラー: '+c);
+    sync.emailAuth=async(em,pw,create)=>{sync.msg='';try{create?await Au.createUserWithEmailAndPassword(auth,em,pw):await Au.signInWithEmailAndPassword(auth,em,pw)}catch(e){sync.msg=emsg(e.code);renderBar()}};
+    sync.reset=async em=>{if(!em){sync.msg='メールアドレスを入力してください';renderBar();return}try{await Au.sendPasswordResetEmail(auth,em);sync.msg='再設定メールを送信しました（迷惑メールフォルダも確認してください）'}catch(e){sync.msg=emsg(e.code)}renderBar()};
     sync.logout=()=>Au.signOut(auth);
     sync.ready=true;renderBar();
     Au.onAuthStateChanged(auth,async u=>{
-      sync.user=u;sync.st='';renderBar();
+      sync.user=u;sync.st='';sync.msg='';renderBar();
       if(u){await pull();if(view.n==='home')render()}
     });
   }catch(e){console.error('sync unavailable',e)}
