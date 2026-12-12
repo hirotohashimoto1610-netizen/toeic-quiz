@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>単語クイズ</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2f5fd0">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="単語クイズ">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1c2430;--sub:#6b7686;--bd:#dde2ea;--ac:#2f5fd0;--acbg:#e8eefc;--ok:#1f8f4e;--okbg:#e3f5ea;--ng:#c43b3b;--ngbg:#fbe7e7}
+@media(prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d222a;--tx:#e8ecf2;--sub:#98a3b3;--bd:#2f3743;--ac:#7ea2ff;--acbg:#243253;--ok:#5ad08a;--okbg:#18372a;--ng:#ff8686;--ngbg:#432326}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.6 -apple-system,"Hiragino Sans","Yu Gothic",sans-serif}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#bar{max-width:720px;margin:0 auto;padding:8px 14px 0}
+#app{max-width:720px;margin:0 auto;padding:16px 14px 60px}
+h1{font-size:20px;margin:6px 0 2px}
+.sub{color:var(--sub);font-size:13px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px;margin:12px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{font:inherit;min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);cursor:pointer}
+button.pri{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
+button.sm{min-height:36px;padding:4px 12px;font-size:14px}
+button.danger{color:var(--ng)}
+button:disabled{opacity:.5;cursor:default}
+select,input[type=number]{font:inherit;min-height:40px;padding:4px 8px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+input[type=number]{width:90px}
+.drop{border:2px dashed var(--bd);border-radius:12px;padding:22px;text-align:center;color:var(--sub)}
+.drop.on{border-color:var(--ac);background:var(--acbg)}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--acbg);color:var(--ac)}
+.q-top{display:flex;justify-content:space-between;color:var(--sub);font-size:13px}
+.bar{height:6px;background:var(--bd);border-radius:9px;overflow:hidden;margin:6px 0 14px}
+.bar i{display:block;height:100%;background:var(--ac)}
+.prompt{font-size:24px;font-weight:700;margin:6px 0 4px;word-break:break-word}
+.prompt.s{font-size:19px;font-weight:600}
+.opts{display:grid;gap:8px;margin-top:14px}
+.opt{padding:10px 12px;border:1px solid var(--bd);border-radius:10px;line-height:1.45}
+.opt.ok,.num.ok{background:var(--okbg);border-color:var(--ok)}
+.opt.ng,.num.ng{background:var(--ngbg);border-color:var(--ng)}
+.nums{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.num{min-height:60px;font-size:24px;font-weight:700}
+.fb{margin-top:14px;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--bd);font-size:15px}
+.big{font-size:44px;font-weight:800}
+.hist{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--bd)}
+.hist:first-of-type{border-top:0}
+.ok-t{color:var(--ok)}.ng-t{color:var(--ng)}
+.rv{padding:10px 0;border-top:1px solid var(--bd);font-size:15px}
+.warn{background:var(--ngbg);color:var(--ng);padding:8px 12px;border-radius:8px;font-size:13px}
+label{font-size:14px;color:var(--sub)}
+</style>
+<div id="bar"></div>
+<div id="app"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script type="module">
+const KEY='toeicquiz_v1';
+let S={decks:{},quizzes:[],active:null},mem=false,view={n:'home'},play=null,busy='';
+const sync={ready:false,user:null,st:'',err:'',pushDeck(){},pushStats(){},pushQuiz(){},delQuiz(){},login(){},logout(){}};
+const MODES={mix:'ミックス',jp:'単語→意味',en:'意味→単語',cloze:'例文の穴埋め',review:'復習'};
+function load(){try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);S.decks=o.decks||{};S.quizzes=o.quizzes||[];S.active=o.active||null}}catch(e){mem=true}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){mem=true}}
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const fmt=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`};
+const $=id=>document.getElementById(id);
+
+/* ---------- file ---------- */
+function parseRows(rows){
+  if(!rows.length)return [];
+  const H=rows[0].map(x=>String(x||'').trim().toLowerCase());
+  const f=(...ks)=>{for(const k of ks){const i=H.findIndex(h=>h.includes(k));if(i>=0)return i}return -1};
+  let cw=f('単語','word'),cm=f('意味','meaning'),cj=f('日本語例文','日本語'),ce=f('英語例文','英語'),cn=f('解説','note','メモ');
+  let start=1;
+  if(cw<0||cm<0){cw=0;cm=1;cj=2;ce=3;cn=4;start=0}
+  const out=[];
+  for(let r=start;r<rows.length;r++){
+    const x=rows[r],g=i=>i>=0&&x[i]!=null?String(x[i]).trim():'';
+    const w=g(cw),m=g(cm);
+    if(w&&m)out.push({w,m,jp:g(cj),en:g(ce),note:g(cn)});
+  }
+  return out;
+}
+async function readFile(file){
+  try{
+    const buf=await file.arrayBuffer();
+    const wb=XLSX.read(buf,{type:'array'});
+    const ws=wb.Sheets[wb.SheetNames[0]];
+    const items=parseRows(XLSX.utils.sheet_to_json(ws,{header:1,defval:''}));
+    if(items.length<4){busy='読み取れる単語が4個未満でした。1行目に「単語・意味」の見出しがあるか確認してください。';render();return}
+    S.decks[file.name]={name:file.name,items,stats:(S.decks[file.name]||{}).stats||{},v:Date.now()};
+    S.active=file.name;busy='';save();render();sync.pushDeck(S.decks[file.name]);
+  }catch(e){busy='ファイルを読み込めませんでした（xlsx / csv に対応）。';render()}
+}
+
+/* ---------- quiz generation ---------- */
+function blankSentence(en,w){
+  if(!en)return null;
+  const base=w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const cands=[base];
+  if(/e$/.test(base))cands.push(base.slice(0,-1));
+  if(/y$/.test(base))cands.push(base.slice(0,-1));
+  const multi=/\s/.test(w);
+  for(const c of cands){
+    const re=new RegExp('\\b'+c+(multi?'':'\\w*'),'i');
+    if(re.test(en))return en.replace(re,'_____');
+  }
+  return null;
+}
+function makeQ(it,type,deck){
+  const others=deck.items.filter(x=>x!==it);
+  const pick=(key,n=3)=>{const seen=new Set([it[key].toLowerCase()]),r=[];for(const x of shuffle(others)){const v=x[key];if(!seen.has(v.toLowerCase())){seen.add(v.toLowerCase());r.push(v);if(r.length===n)break}}return r};
+  const exp={w:it.w,m:it.m,en:it.en,jp:it.jp,note:it.note};
+  let q;
+  if(type==='cloze'){
+    const b=blankSentence(it.en,it.w);
+    if(!b)type='jp';else q={type,prompt:b,sub:'空欄に入る語句は？',hint:it.jp,correct:it.w,d:pick('w')};
+  }
+  if(type==='jp')q={type,prompt:it.w,sub:'意味として最も適切なものは？',correct:it.m,d:pick('m')};
+  if(type==='en')q={type,prompt:it.m,sub:'当てはまる英単語・表現は？',correct:it.w,d:pick('w')};
+  const ch=shuffle([q.correct,...q.d]);
+  return {type:q.type,prompt:q.prompt,sub:q.sub,hint:q.hint||'',choices:ch,ans:ch.indexOf(q.correct),exp};
+}
+function genQuiz(deck,mode,lo,hi){
+  const n=deck.items.length;
+  lo=Math.max(1,Math.min(lo||1,n));hi=Math.max(lo,Math.min(hi||n,n));
+  const pool=deck.items.slice(lo-1,hi);
+  const st=deck.stats||{};
+  const ranked=pool.map(x=>{const s=st[x.w]||{a:0,x:0};return {x,k:s.a*2-s.x+Math.random()*2.5}}).sort((a,b)=>a.k-b.k).slice(0,5).map(o=>o.x);
+  const types=['jp','en','cloze'];
+  const qs=ranked.map(it=>makeQ(it,mode==='mix'?types[Math.floor(Math.random()*3)]:mode,deck));
+  return {id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),deck:deck.name,created:Date.now(),mode,range:[lo,hi],questions:qs,attempts:[]};
+}
+
+/* ---------- play ---------- */
+function start(q){
+  play={q,i:0,ans:[],order:q.questions.map(x=>shuffle(x.choices.map((_,k)=>k))),done:false};
+  view={n:'play'};render();
+}
+function answer(k){
+  if(play.done)return;
+  play.ans[play.i]=k;play.done=true;render();
+}
+function next(){
+  if(play.i+1<play.q.questions.length){play.i++;play.done=false;render();return}
+  const qs=play.q.questions,score=qs.filter((x,i)=>play.ans[i]===x.ans).length;
+  play.q.attempts.push({t:Date.now(),ans:play.ans.slice(),score});
+  const deck=S.decks[play.q.deck];
+  if(deck){deck.stats=deck.stats||{};qs.forEach((x,i)=>{const s=deck.stats[x.exp.w]||(deck.stats[x.exp.w]={a:0,x:0});s.a++;if(play.ans[i]!==x.ans)s.x++})}
+  {const i=S.quizzes.findIndex(x=>x.id===play.q.id);if(i<0)S.quizzes.unshift(play.q);else S.quizzes[i]=play.q}
+  save();sync.pushQuiz(play.q);if(deck)sync.pushStats(deck);view={n:'result',q:play.q};render();
+}
+function wrongQuiz(q,att){
+  const w=q.questions.filter((x,i)=>att.ans[i]!==x.ans);
+  return {id:Date.now().toString(36)+'r',deck:q.deck,created:Date.now(),mode:'review',range:q.range,questions:w.map(x=>({...x,choices:x.choices.slice()})),attempts:[]};
+}
+
+/* ---------- views ---------- */
+function home(){
+  const names=Object.keys(S.decks),d=S.decks[S.active];
+  let h=`<h1>単語クイズ</h1><div class="sub">Excel / CSV の単語帳を読み込むと、5問の4択クイズを作ります。</div>`;
+  if(mem)h+=`<div class="warn" style="margin-top:10px">このブラウザでは履歴を保存できない可能性があります。</div>`;
+  h+=`<div class="card"><div class="drop" id="drop">ここにファイルをドロップ<br><span class="sub">または</span><br><button class="sm" id="pick">ファイルを選ぶ</button><input type="file" id="file" accept=".xlsx,.xls,.csv" hidden></div>
+  <div class="sub" style="margin-top:8px">1行目の見出しは「単語・意味・日本語例文・英語例文・解説」。見出しがなければ A〜E 列をこの順に読みます。</div>${busy?`<div class="warn" style="margin-top:8px">${esc(busy)}</div>`:''}</div>`;
+  if(d){
+    const n=d.items.length,studied=Object.keys(d.stats||{}).length;
+    h+=`<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(d.name)}</b><span class="tag">${n}語</span></div>
+    <div class="sub">出題済み ${studied} / ${n} 語</div>
+    ${names.length>1?`<div style="margin-top:8px"><select id="deck">${names.map(x=>`<option ${x===S.active?'selected':''}>${esc(x)}</option>`).join('')}</select></div>`:''}
+    <div class="row" style="margin-top:12px"><label>形式</label><select id="mode">${['mix','jp','en','cloze'].map(k=>`<option value="${k}">${MODES[k]}</option>`).join('')}</select></div>
+    <div class="row" style="margin-top:8px"><label>範囲</label><input type="number" id="lo" min="1" max="${n}" value="1"><span>〜</span><input type="number" id="hi" min="1" max="${n}" value="${n}"><span class="sub">番目</span></div>
+    <div style="margin-top:14px"><button class="pri" id="go" style="width:100%">新しい5問を出題</button></div></div>`;
+  }
+  h+=`<div class="card"><b>履歴</b>${S.quizzes.length?'':'<div class="sub" style="margin-top:6px">まだクイズがありません。</div>'}`;
+  S.quizzes.forEach(q=>{
+    const a=q.attempts,last=a[a.length-1],best=a.reduce((m,x)=>Math.max(m,x.score),0),N=q.questions.length;
+    h+=`<div class="hist"><div><div>${fmt(q.created)} <span class="tag">${MODES[q.mode]}</span></div>
+    <div class="sub">${a.length}回挑戦${last?` ／ 直近 ${last.score}/${N} ／ 最高 ${best}/${N}`:''}</div></div>
+    <div class="row"><button class="sm pri" data-re="${q.id}">再挑戦</button><button class="sm" data-dt="${q.id}">詳細</button></div></div>`;
+  });
+  return h+'</div>';
+}
+function playV(){
+  const q=play.q,Q=q.questions[play.i],o=play.order[play.i],N=q.questions.length;
+  let h=`<div class="q-top"><span>問題 ${play.i+1} / ${N}</span><button class="sm" id="quit">中断</button></div><div class="bar"><i style="width:${(play.i+(play.done?1:0))/N*100}%"></i></div>`;
+  h+=`<div class="card"><div class="sub">${esc(Q.sub)}</div><div class="prompt ${Q.type==='cloze'?'s':''}">${esc(Q.prompt)}</div><div class="opts">`;
+  const cls=k=>play.done?(k===Q.ans?'ok':k===play.ans[play.i]?'ng':''):'';
+  o.forEach((k,p)=>{h+=`<div class="opt ${cls(k)}"><b>${p+1}.</b> ${esc(Q.choices[k])}</div>`});
+  h+='</div><div class="nums">';
+  o.forEach((k,p)=>{h+=`<button class="num ${cls(k)}" data-p="${p}" ${play.done?'disabled':''}>${p+1}</button>`});
+  h+='</div>';
+  if(play.done){
+    const ok=play.ans[play.i]===Q.ans,e=Q.exp;
+    h+=`<div class="fb"><b class="${ok?'ok-t':'ng-t'}">${ok?'正解':'不正解'}</b>　<b>${esc(e.w)}</b>：${esc(e.m)}`;
+    if(e.en)h+=`<div style="margin-top:6px">${esc(e.en)}<br><span class="sub">${esc(e.jp)}</span></div>`;
+    if(e.note)h+=`<div class="sub" style="margin-top:6px">${esc(e.note)}</div>`;
+    h+=`</div><div style="margin-top:12px"><button class="pri" id="next" style="width:100%">${play.i+1<N?'次へ':'結果を見る'}</button></div>`;
+  }
+  return h+'</div>';
+}
+function review(q,att){
+  return q.questions.map((x,i)=>{const ok=att.ans[i]===x.ans;return `<div class="rv"><b class="${ok?'ok-t':'ng-t'}">${ok?'○':'×'}</b> <b>${esc(x.exp.w)}</b>　${esc(x.exp.m)}${!ok&&att.ans[i]!=null?`<div class="sub">あなたの答え：${esc(x.choices[att.ans[i]])}</div>`:''}${x.exp.en?`<div class="sub">${esc(x.exp.en)}／${esc(x.exp.jp)}</div>`:''}</div>`}).join('');
+}
+function result(){
+  const q=view.q,att=q.attempts[q.attempts.length-1],N=q.questions.length,miss=N-att.score;
+  return `<div class="card" style="text-align:center"><div class="sub">結果</div><div class="big">${att.score}<span style="font-size:22px"> / ${N}</span></div></div>
+  <div class="row"><button class="pri" id="again">もう一度同じクイズ</button>${miss?`<button id="wrong">間違えた${miss}問だけ復習</button>`:''}<button id="fresh">新しい5問</button><button id="hm">履歴へ</button></div>
+  <div class="card">${review(q,att)}</div>`;
+}
+function detail(){
+  const q=S.quizzes.find(x=>x.id===view.id);if(!q){view={n:'home'};return home()}
+  let h=`<div class="row" style="justify-content:space-between"><button class="sm" id="hm">← 戻る</button><button class="sm danger" id="del">削除</button></div>
+  <div class="card"><div>${fmt(q.created)} <span class="tag">${MODES[q.mode]}</span></div><div class="sub">${esc(q.deck)}</div>
+  <div class="row" style="margin-top:12px"><button class="pri" id="again">再挑戦</button></div></div>
+  <div class="card"><b>出題内容</b>${q.questions.map(x=>`<div class="rv"><b>${esc(x.exp.w)}</b>　${esc(x.exp.m)}</div>`).join('')}</div>`;
+  if(q.attempts.length)h+=`<div class="card"><b>挑戦記録</b>${q.attempts.slice().reverse().map((a,i)=>`<div class="rv">${q.attempts.length-i}回目　${fmt(a.t)}　<b>${a.score}/${q.questions.length}</b></div>`).join('')}</div>`;
+  return h;
+}
+
+/* ---------- render & events ---------- */
+function render(){
+  const a=$('app');
+  a.innerHTML=view.n==='home'?home():view.n==='play'?playV():view.n==='result'?result():detail();
+  window.scrollTo(0,0);
+  renderBar();
+  const on=(id,fn)=>{const e=$(id);if(e)e.onclick=fn};
+  const goHome=()=>{view={n:'home'};render()};
+  if(view.n==='home'){
+    const dr=$('drop'),fi=$('file');
+    on('pick',()=>fi.click());fi.onchange=()=>fi.files[0]&&readFile(fi.files[0]);
+    dr.ondragover=e=>{e.preventDefault();dr.classList.add('on')};dr.ondragleave=()=>dr.classList.remove('on');
+    dr.ondrop=e=>{e.preventDefault();dr.classList.remove('on');e.dataTransfer.files[0]&&readFile(e.dataTransfer.files[0])};
+    const sel=$('deck');if(sel)sel.onchange=()=>{S.active=sel.value;save();render()};
+    on('go',()=>{const d=S.decks[S.active];start(genQuiz(d,$('mode').value,+$('lo').value,+$('hi').value))});
+    a.querySelectorAll('[data-re]').forEach(b=>b.onclick=()=>start(S.quizzes.find(x=>x.id===b.dataset.re)));
+    a.querySelectorAll('[data-dt]').forEach(b=>b.onclick=()=>{view={n:'detail',id:b.dataset.dt};render()});
+  }else if(view.n==='play'){
+    a.querySelectorAll('.num').forEach(b=>b.onclick=()=>answer(play.order[play.i][+b.dataset.p]));
+    on('next',next);on('quit',()=>{play=null;goHome()});
+  }else if(view.n==='result'){
+    const q=view.q,att=q.attempts[q.attempts.length-1];
+    on('again',()=>start(q));on('hm',goHome);
+    on('wrong',()=>start(wrongQuiz(q,att)));
+    on('fresh',()=>{const d=S.decks[q.deck];if(d)start(genQuiz(d,q.mode==='review'?'mix':q.mode,q.range[0],q.range[1]));else goHome()});
+  }else{
+    const q=S.quizzes.find(x=>x.id===view.id);
+    on('hm',goHome);on('again',()=>start(q));
+    on('del',()=>{if($('del').dataset.c){S.quizzes=S.quizzes.filter(x=>x!==q);save();sync.delQuiz(q);goHome()}else{$('del').dataset.c=1;$('del').textContent='もう一度押すと削除'}});
+  }
+}
+document.addEventListener('keydown',e=>{
+  if(view.n!=='play'||!play)return;
+  if(!play.done&&/^[1-4]$/.test(e.key))answer(play.order[play.i][+e.key-1]);
+  else if(play.done&&(e.key==='Enter'||e.key===' ')){e.preventDefault();next()}
+});
+
+function renderBar(){
+  const b=$('bar');if(!b)return;
+  if(!sync.ready||view.n==='play'){b.innerHTML='';return}
+  if(!sync.user){
+    b.innerHTML=`<div class="card row" style="justify-content:space-between;margin:8px 0"><span class="sub">ログインすると端末間で履歴を同期できます</span><button class="sm pri" id="login">Googleでログイン</button></div>`;
+    $('login').onclick=()=>sync.login();
+  }else{
+    const st={syncing:'同期中…',ok:'✓ 同期済み',err:'⚠ 同期できません（'+esc(sync.err)+'）'}[sync.st]||'';
+    b.innerHTML=`<div class="row sub" style="justify-content:space-between;padding:4px 0"><span>${esc(sync.user.email)}　${st}</span><button class="sm" id="logout">ログアウト</button></div>`;
+    $('logout').onclick=()=>sync.logout();
+  }
+}
+
+async function initSync(){
+  try{
+    const cfg={apiKey:"AIzaSyDSkI5vgEYpGeU-B7IdCBql1Iql8I50m0M",authDomain:"toeic-quiz-b24c9.firebaseapp.com",projectId:"toeic-quiz-b24c9",storageBucket:"toeic-quiz-b24c9.firebasestorage.app",messagingSenderId:"611985375765",appId:"1:611985375765:web:4177cdc39fbb2cab68841c"};
+    const B='https://www.gstatic.com/firebasejs/10.14.1/';
+    const [A,Au,Fs]=await Promise.all([import(B+'firebase-app.js'),import(B+'firebase-auth.js'),import(B+'firebase-firestore.js')]);
+    const app=A.initializeApp(cfg),auth=Au.getAuth(app),db=Fs.getFirestore(app);
+    const uref=(...p)=>Fs.doc(db,'users',sync.user.uid,...p),ucol=(...p)=>Fs.collection(db,'users',sync.user.uid,...p);
+    const did=n=>{let x=5381;for(const c of n)x=((x<<5)+x+c.charCodeAt(0))>>>0;return 'd'+x.toString(36)};
+    const CH=250;
+    const upDeck=async d=>{
+      const id=did(d.name),chunks=Math.ceil(d.items.length/CH);
+      d.v=d.v||Date.now();
+      for(let k=0;k<chunks;k++)await Fs.setDoc(uref('decks',id,'parts','p'+k),{items:JSON.stringify(d.items.slice(k*CH,(k+1)*CH))});
+      await Fs.setDoc(uref('decks',id),{name:d.name,n:d.items.length,chunks,v:d.v,stats:JSON.stringify(d.stats||{})});
+    };
+    const upStats=d=>Fs.setDoc(uref('decks',did(d.name)),{stats:JSON.stringify(d.stats||{})},{merge:true});
+    const upQuiz=q=>Fs.setDoc(uref('quizzes',q.id),{created:q.created,json:JSON.stringify(q)});
+    const run=async fn=>{
+      if(!sync.user)return;
+      sync.st='syncing';renderBar();
+      try{await fn();sync.st='ok';sync.err=''}catch(e){console.error(e);sync.st='err';sync.err=e.code||e.message}
+      renderBar();
+    };
+    sync.pushDeck=d=>run(()=>upDeck(d));
+    sync.pushStats=d=>run(()=>upStats(d));
+    sync.pushQuiz=q=>run(()=>upQuiz(q));
+    sync.delQuiz=q=>run(()=>Fs.deleteDoc(uref('quizzes',q.id)));
+    const pull=()=>run(async()=>{
+      const ds=await Fs.getDocs(ucol('decks')),cloud=new Set();
+      for(const s of ds.docs){
+        const m=s.data();cloud.add(m.name);
+        const loc=S.decks[m.name];let items;
+        if(loc&&loc.v===m.v)items=loc.items;
+        else{items=[];for(let k=0;k<m.chunks;k++){const p=await Fs.getDoc(uref('decks',s.id,'parts','p'+k));items.push(...JSON.parse(p.data().items))}}
+        const cs=JSON.parse(m.stats||'{}'),ls=loc?loc.stats||{}:{},st={};
+        for(const w of new Set([...Object.keys(cs),...Object.keys(ls)])){const a=cs[w]||{a:0,x:0},b=ls[w]||{a:0,x:0};st[w]={a:Math.max(a.a,b.a),x:Math.max(a.x,b.x)}}
+        S.decks[m.name]={name:m.name,items,stats:st,v:m.v};
+        await upStats(S.decks[m.name]);
+      }
+      for(const d of Object.values(S.decks))if(!cloud.has(d.name))await upDeck(d);
+      const qs=await Fs.getDocs(ucol('quizzes')),map=new Map(S.quizzes.map(q=>[q.id,q])),cq=new Set();
+      for(const s of qs.docs){
+        const q=JSON.parse(s.data().json);cq.add(q.id);
+        const l=map.get(q.id);
+        if(!l||q.attempts.length>l.attempts.length)map.set(q.id,q);
+        else if(l.attempts.length>q.attempts.length)await upQuiz(l);
+      }
+      for(const q of map.values())if(!cq.has(q.id))await upQuiz(q);
+      S.quizzes=[...map.values()].sort((a,b)=>b.created-a.created);
+      if(!S.active||!S.decks[S.active])S.active=Object.keys(S.decks)[0]||null;
+      save();
+    });
+    sync.login=async()=>{
+      const p=new Au.GoogleAuthProvider();
+      try{await Au.signInWithPopup(auth,p)}
+      catch(e){
+        if(e.code==='auth/popup-blocked'||e.code==='auth/operation-not-supported-in-this-environment'){try{await Au.signInWithRedirect(auth,p)}catch(e2){sync.st='err';sync.err=e2.code;renderBar()}}
+        else if(e.code!=='auth/popup-closed-by-user'&&e.code!=='auth/cancelled-popup-request'){sync.st='err';sync.err=e.code;renderBar()}
+      }
+    };
+    sync.logout=()=>Au.signOut(auth);
+    sync.ready=true;renderBar();
+    Au.onAuthStateChanged(auth,async u=>{
+      sync.user=u;sync.st='';renderBar();
+      if(u){await pull();if(view.n==='home')render()}
+    });
+  }catch(e){console.error('sync unavailable',e)}
+}
+load();render();initSync();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script>
+</body>
+</html>
