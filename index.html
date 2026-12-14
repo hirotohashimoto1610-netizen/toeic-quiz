@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>単語クイズ</title>
+<title>4択作るん</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2f5fd0">
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="単語クイズ">
+<meta name="apple-mobile-web-app-title" content="4択作るん">
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--tx:#1c2430;--sub:#6b7686;--bd:#dde2ea;--ac:#2f5fd0;--acbg:#e8eefc;--ok:#1f8f4e;--okbg:#e3f5ea;--ng:#c43b3b;--ngbg:#fbe7e7}
 @media(prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d222a;--tx:#e8ecf2;--sub:#98a3b3;--bd:#2f3743;--ac:#7ea2ff;--acbg:#243253;--ok:#5ad08a;--okbg:#18372a;--ng:#ff8686;--ngbg:#432326}}
@@ -56,21 +56,48 @@ input[type=number]{width:90px}
 .warn{background:var(--ngbg);color:var(--ng);padding:8px 12px;border-radius:8px;font-size:13px}
 label{font-size:14px;color:var(--sub)}
 .tx{width:100%;font:inherit;min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0 4px}
+.tabs button{min-height:40px;padding:4px;font-size:15px}
+.tabs button.on{background:var(--acbg);border-color:var(--ac);color:var(--ac);font-weight:700}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.chip{min-height:34px;padding:2px 12px;font-size:14px;border-radius:99px}
+.chip.on{background:var(--ac);border-color:var(--ac);color:#fff}
+.marks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.mk{min-height:56px;line-height:1.2;font-size:22px;font-weight:700;padding:4px}
+.mk small{display:block;font-size:11px;font-weight:400;color:var(--sub)}
+.mk.sel{background:var(--acbg);border-color:var(--ac);color:var(--ac)}
+.chart{display:flex;align-items:flex-end;gap:4px;height:140px;margin-top:10px}
+.col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:0}
+.col .n{font-size:11px;color:var(--sub);height:16px}
+.col .bw{width:100%;display:flex;flex-direction:column;justify-content:flex-end;flex:1}
+.col .bw i{display:block;width:100%}
+.col .d{font-size:10px;color:var(--sub);margin-top:3px;white-space:nowrap}
+.stat4{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stat4 b{display:block;font-size:24px}
+.wr{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--bd);font-size:14px}
+.wr .l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 <div id="bar"></div>
 <div id="app"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script type="module">
 const KEY='toeicquiz_v1';
-let S={decks:{},quizzes:[],active:null},mem=false,view={n:'home'},play=null,busy='';
+const CFG0={mode:'mix',target:'all',n:5,pct:60,lo:'',hi:''};
+let S={decks:{},quizzes:[],active:null,cfg:{...CFG0}},mem=false,view={n:'home'},play=null,busy='',hf=null,sf=null,sortBy='acc',lim=50;
 const sync={ready:false,user:null,st:'',err:'',msg:'',emailAuth(){},reset(){},pushDeck(){},pushStats(){},pushQuiz(){},delQuiz(){},login(){},logout(){}};
 const MODES={mix:'ミックス',jp:'単語→意味',en:'意味→単語',cloze:'例文の穴埋め',review:'復習'};
-function load(){try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);S.decks=o.decks||{};S.quizzes=o.quizzes||[];S.active=o.active||null}}catch(e){mem=true}}
+const TARGETS={all:'全て（未出題・苦手を優先）',unasked:'未出題のみ',acc:'正答率が指定％以下',mx:'直近の評価が ×',mt:'直近の評価が △',mxt:'直近の評価が × か △'};
+const SYM={o:'○',t:'△',x:'×'};
+const mergeSt=(A,B)=>{const o={};for(const w of new Set([...Object.keys(A),...Object.keys(B)])){const a=A[w],b=B[w];if(!a||!b){o[w]=a||b;continue}const n=(a.u||0)>=(b.u||0)?a:b;o[w]={a:Math.max(a.a,b.a),x:Math.max(a.x,b.x),l:n.l,u:Math.max(a.u||0,b.u||0)}}return o};
+function load(){try{const r=localStorage.getItem(KEY);if(r){const o=JSON.parse(r);S.decks=o.decks||{};S.quizzes=o.quizzes||[];S.active=o.active||null;S.cfg={...CFG0,...(o.cfg||{})}}}catch(e){mem=true}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){mem=true}}
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const fmt=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`};
+const dk=t=>{const d=new Date(t);return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
 const $=id=>document.getElementById(id);
+const pct=(c,n)=>n?Math.round(c/n*100):null;
 
 /* ---------- file ---------- */
 function parseRows(rows){
@@ -128,69 +155,148 @@ function makeQ(it,type,deck){
   const ch=shuffle([q.correct,...q.d]);
   return {type:q.type,prompt:q.prompt,sub:q.sub,hint:q.hint||'',choices:ch,ans:ch.indexOf(q.correct),exp};
 }
-function genQuiz(deck,mode,lo,hi){
-  const n=deck.items.length;
-  lo=Math.max(1,Math.min(lo||1,n));hi=Math.max(lo,Math.min(hi||n,n));
-  const pool=deck.items.slice(lo-1,hi);
-  const st=deck.stats||{};
-  const ranked=pool.map(x=>{const s=st[x.w]||{a:0,x:0};return {x,k:s.a*2-s.x+Math.random()*2.5}}).sort((a,b)=>a.k-b.k).slice(0,5).map(o=>o.x);
+function poolFor(deck,c){
+  const n=deck.items.length,st=deck.stats||{};
+  let lo=parseInt(c.lo)||1,hi=parseInt(c.hi)||n;
+  lo=Math.max(1,Math.min(lo,n));hi=Math.max(lo,Math.min(hi,n));
+  const L=x=>(st[x.w]||{}).l;
+  const f={
+    all:()=>true,
+    unasked:x=>!(st[x.w]&&st[x.w].a),
+    acc:x=>{const s=st[x.w];return !!(s&&s.a&&(s.a-s.x)/s.a*100<=c.pct)},
+    mx:x=>L(x)==='x',mt:x=>L(x)==='t',mxt:x=>L(x)==='x'||L(x)==='t'
+  }[c.target]||(()=>true);
+  return {pool:deck.items.slice(lo-1,hi).filter(f),lo,hi};
+}
+function genQuiz(deck,c){
+  const {pool,lo,hi}=poolFor(deck,c);
+  if(!pool.length)return null;
+  const st=deck.stats||{},N=Math.min(c.n,pool.length);
+  let ranked;
+  if(c.target==='all')ranked=pool.map(x=>{const s=st[x.w]||{a:0,x:0};return {x,k:s.a*2-s.x+Math.random()*2.5}}).sort((a,b)=>a.k-b.k).slice(0,N).map(o=>o.x);
+  else ranked=shuffle(pool).slice(0,N);
   const types=['jp','en','cloze'];
-  const qs=ranked.map(it=>makeQ(it,mode==='mix'?types[Math.floor(Math.random()*3)]:mode,deck));
-  return {id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),deck:deck.name,created:Date.now(),mode,range:[lo,hi],questions:qs,attempts:[]};
+  const qs=ranked.map(it=>makeQ(it,c.mode==='mix'?types[Math.floor(Math.random()*3)]:c.mode,deck));
+  return {id:Date.now().toString(36)+Math.random().toString(36).slice(2,5),deck:deck.name,created:Date.now(),mode:c.mode,range:[lo,hi],questions:qs,attempts:[]};
 }
 
 /* ---------- play ---------- */
 function start(q){
-  play={q,i:0,ans:[],order:q.questions.map(x=>shuffle(x.choices.map((_,k)=>k))),done:false};
+  play={q,i:0,ans:[],marks:[],mk:'o',order:q.questions.map(x=>shuffle(x.choices.map((_,k)=>k))),done:false};
   view={n:'play'};render();
 }
 function answer(k){
   if(play.done)return;
-  play.ans[play.i]=k;play.done=true;render();
+  play.ans[play.i]=k;play.done=true;
+  play.mk=k===play.q.questions[play.i].ans?'o':'x';
+  render();
 }
 function next(){
+  play.marks[play.i]=play.mk;
   if(play.i+1<play.q.questions.length){play.i++;play.done=false;render();return}
-  const qs=play.q.questions,score=qs.filter((x,i)=>play.ans[i]===x.ans).length;
-  play.q.attempts.push({t:Date.now(),ans:play.ans.slice(),score});
+  const qs=play.q.questions,score=qs.filter((x,i)=>play.ans[i]===x.ans).length,now=Date.now();
+  play.q.attempts.push({t:now,ans:play.ans.slice(),marks:play.marks.slice(),score});
   const deck=S.decks[play.q.deck];
-  if(deck){deck.stats=deck.stats||{};qs.forEach((x,i)=>{const s=deck.stats[x.exp.w]||(deck.stats[x.exp.w]={a:0,x:0});s.a++;if(play.ans[i]!==x.ans)s.x++})}
+  if(deck){deck.stats=deck.stats||{};qs.forEach((x,i)=>{const s=deck.stats[x.exp.w]||(deck.stats[x.exp.w]={a:0,x:0});s.a++;if(play.ans[i]!==x.ans)s.x++;s.l=play.marks[i];s.u=now})}
   {const i=S.quizzes.findIndex(x=>x.id===play.q.id);if(i<0)S.quizzes.unshift(play.q);else S.quizzes[i]=play.q}
-  save();sync.pushQuiz(play.q);if(deck)sync.pushStats(deck);view={n:'result',q:play.q};render();
+  save();sync.pushQuiz(play.q);if(deck)sync.pushStats(deck);
+  view={n:'result',q:play.q};render();
 }
-function wrongQuiz(q,att){
-  const w=q.questions.filter((x,i)=>att.ans[i]!==x.ans);
+function weakQuiz(q,att){
+  const w=q.questions.filter((x,i)=>att.ans[i]!==x.ans||(att.marks||[])[i]==='t'||(att.marks||[])[i]==='x');
   return {id:Date.now().toString(36)+'r',deck:q.deck,created:Date.now(),mode:'review',range:q.range,questions:w.map(x=>({...x,choices:x.choices.slice()})),attempts:[]};
 }
 
+/* ---------- stats helpers ---------- */
+function attemptsOf(f){
+  const o=[];
+  for(const q of S.quizzes){if(f!=='all'&&q.deck!==f)continue;for(const a of q.attempts)o.push({t:a.t,n:q.questions.length,c:a.score})}
+  return o;
+}
+function streak(){
+  const set=new Set();S.quizzes.forEach(q=>q.attempts.forEach(a=>set.add(dk(a.t))));
+  const d=new Date();let n=0;
+  if(!set.has(dk(d)))d.setDate(d.getDate()-1);
+  while(set.has(dk(d))){n++;d.setDate(d.getDate()-1)}
+  return n;
+}
+function todayCount(){const k=dk(Date.now());let n=0;S.quizzes.forEach(q=>q.attempts.forEach(a=>{if(dk(a.t)===k)n+=q.questions.length}));return n}
+function chartHTML(f){
+  const at=attemptsOf(f),days=[];
+  for(let i=13;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);days.push({k:dk(d),l:(d.getMonth()+1)+'/'+d.getDate(),n:0,c:0})}
+  const map=new Map(days.map(d=>[d.k,d]));
+  at.forEach(a=>{const d=map.get(dk(a.t));if(d){d.n+=a.n;d.c+=a.c}});
+  const mx=Math.max(5,...days.map(d=>d.n));
+  return `<div class="chart">${days.map(d=>{const H=100;const hc=d.c/mx*H,hw=(d.n-d.c)/mx*H;return `<div class="col"><div class="n">${d.n||''}</div><div class="bw"><i style="height:${hw}px;background:var(--ngbg)"></i><i style="height:${hc}px;background:var(--ac);border-radius:3px 3px 0 0"></i></div><div class="d">${d.l}</div></div>`}).join('')}</div>
+  <div class="sub" style="margin-top:6px">濃い色＝正解、薄い赤＝不正解（直近14日・回答数）</div>`;
+}
+function chips(cur,attr,withAll=true){
+  const names=Object.keys(S.decks);
+  return `<div class="chips">${withAll?`<button class="chip ${cur==='all'?'on':''}" ${attr}="all">すべて</button>`:''}${names.map(n=>`<button class="chip ${cur===n?'on':''}" ${attr}="${esc(n)}">${esc(n.replace(/\.(xlsx?|csv)$/i,''))}</button>`).join('')}</div>`;
+}
+const nav=()=>`<div class="tabs">${[['home','出題'],['hist','履歴'],['stats','成績']].map(([k,l])=>`<button data-tab="${k}" class="${view.n===k?'on':''}">${l}</button>`).join('')}</div>`;
+
 /* ---------- views ---------- */
 function home(){
-  const names=Object.keys(S.decks),d=S.decks[S.active];
-  let h=`<h1>単語クイズ</h1><div class="sub">Excel / CSV の単語帳を読み込むと、5問の4択クイズを作ります。</div>`;
+  const names=Object.keys(S.decks),d=S.decks[S.active],c=S.cfg;
+  let h=`<h1>4択作るん</h1><div class="sub">Excel / CSV の単語帳から4択クイズを作ります。</div>${nav()}`;
   if(mem)h+=`<div class="warn" style="margin-top:10px">このブラウザでは履歴を保存できない可能性があります。</div>`;
+  h+=`<div class="card"><div class="stat4"><div><b>${todayCount()}</b><span class="sub">今日の出題数</span></div><div><b>${streak()}</b><span class="sub">連続学習日数</span></div><div><b>${S.quizzes.reduce((n,q)=>n+q.attempts.length,0)}</b><span class="sub">挑戦回数</span></div></div></div>`;
   h+=`<div class="card"><div class="drop" id="drop">ここにファイルをドロップ<br><span class="sub">または</span><br><button class="sm" id="pick">ファイルを選ぶ</button><input type="file" id="file" accept=".xlsx,.xls,.csv" hidden></div>
   <div class="sub" style="margin-top:8px">1行目の見出しは「単語・意味・日本語例文・英語例文・解説」。見出しがなければ A〜E 列をこの順に読みます。</div>${busy?`<div class="warn" style="margin-top:8px">${esc(busy)}</div>`:''}</div>`;
   if(d){
     const n=d.items.length,studied=Object.keys(d.stats||{}).length;
+    const opt=(o,cur)=>Object.entries(o).map(([k,v])=>`<option value="${k}" ${k===cur?'selected':''}>${v}</option>`).join('');
     h+=`<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(d.name)}</b><span class="tag">${n}語</span></div>
     <div class="sub">出題済み ${studied} / ${n} 語</div>
     ${names.length>1?`<div style="margin-top:8px"><select id="deck">${names.map(x=>`<option ${x===S.active?'selected':''}>${esc(x)}</option>`).join('')}</select></div>`:''}
-    <div class="row" style="margin-top:12px"><label>形式</label><select id="mode">${['mix','jp','en','cloze'].map(k=>`<option value="${k}">${MODES[k]}</option>`).join('')}</select></div>
-    <div class="row" style="margin-top:8px"><label>範囲</label><input type="number" id="lo" min="1" max="${n}" value="1"><span>〜</span><input type="number" id="hi" min="1" max="${n}" value="${n}"><span class="sub">番目</span></div>
-    <div style="margin-top:14px"><button class="pri" id="go" style="width:100%">新しい5問を出題</button></div></div>`;
+    <div class="row" style="margin-top:12px"><label>形式</label><select id="mode">${opt({mix:'ミックス',jp:'単語→意味',en:'意味→単語',cloze:'例文の穴埋め'},c.mode)}</select></div>
+    <div class="row" style="margin-top:8px"><label>対象</label><select id="target">${opt(TARGETS,c.target)}</select></div>
+    <div class="row" id="pctrow" style="margin-top:8px;display:${c.target==='acc'?'flex':'none'}"><label>正答率</label><input type="number" id="pct" min="0" max="100" value="${c.pct}"><span>％ 以下</span></div>
+    <div class="row" style="margin-top:8px"><label>問題数</label><select id="nq">${[5,10,20,50].map(v=>`<option ${v==c.n?'selected':''}>${v}</option>`).join('')}</select></div>
+    <div class="row" style="margin-top:8px"><label>範囲</label><input type="number" id="lo" min="1" max="${n}" placeholder="1" value="${esc(c.lo)}"><span>〜</span><input type="number" id="hi" min="1" max="${n}" placeholder="${n}" value="${esc(c.hi)}"><span class="sub">番目</span></div>
+    <div style="margin-top:14px"><button class="pri" id="go" style="width:100%">出題する</button></div></div>`;
   }
-  h+=`<div class="card"><b>履歴</b>${S.quizzes.length?'':'<div class="sub" style="margin-top:6px">まだクイズがありません。</div>'}`;
-  S.quizzes.forEach(q=>{
+  return h;
+}
+function histV(){
+  const f=hf&&(hf==='all'||S.decks[hf])?hf:(S.active||'all');
+  const list=S.quizzes.filter(q=>f==='all'||q.deck===f);
+  let h=`<h1>履歴</h1>${nav()}${chips(f,'data-hf')}<div class="card">${list.length?'':'<div class="sub">このファイルのクイズはまだありません。</div>'}`;
+  list.forEach(q=>{
     const a=q.attempts,last=a[a.length-1],best=a.reduce((m,x)=>Math.max(m,x.score),0),N=q.questions.length;
-    h+=`<div class="hist"><div><div>${fmt(q.created)} <span class="tag">${MODES[q.mode]}</span></div>
+    h+=`<div class="hist"><div><div>${fmt(q.created)} <span class="tag">${MODES[q.mode]}</span> <span class="sub">${N}問</span></div>
     <div class="sub">${a.length}回挑戦${last?` ／ 直近 ${last.score}/${N} ／ 最高 ${best}/${N}`:''}</div></div>
     <div class="row"><button class="sm pri" data-re="${q.id}">再挑戦</button><button class="sm" data-dt="${q.id}">詳細</button></div></div>`;
   });
   return h+'</div>';
 }
+function statsV(){
+  const f=sf&&(sf==='all'||S.decks[sf])?sf:(S.active||'all');
+  const at=attemptsOf(f),tn=at.reduce((s,a)=>s+a.n,0),tc=at.reduce((s,a)=>s+a.c,0);
+  const rows=[];
+  for(const d of Object.values(S.decks)){if(f!=='all'&&d.name!==f)continue;
+    const mp=new Map(d.items.map(x=>[x.w,x.m]));
+    for(const [w,s] of Object.entries(d.stats||{}))if(s.a)rows.push({w,m:mp.get(w)||'',a:s.a,x:s.x,l:s.l,acc:(s.a-s.x)/s.a})}
+  const cnt={o:0,t:0,x:0};rows.forEach(r=>{if(cnt[r.l]!=null)cnt[r.l]++});
+  const ord={x:0,t:1,o:2,undefined:3};
+  rows.sort(sortBy==='acc'?(a,b)=>a.acc-b.acc||b.a-a.a:sortBy==='cnt'?(a,b)=>b.a-a.a:(a,b)=>(ord[a.l]-ord[b.l])||a.acc-b.acc);
+  let h=`<h1>成績</h1>${nav()}${chips(f,'data-sf')}
+  <div class="card"><div class="stat4"><div><b>${pct(tc,tn)==null?'-':pct(tc,tn)+'%'}</b><span class="sub">全体の正答率</span></div><div><b>${tn}</b><span class="sub">回答数</span></div><div><b>${streak()}</b><span class="sub">連続日数</span></div></div>${chartHTML(f)}</div>
+  <div class="card"><b>単語ごとの成績</b> <span class="sub">（出題済み ${rows.length} 語）</span>
+  <div class="sub" style="margin-top:4px">直近の評価　○ ${cnt.o} ／ △ ${cnt.t} ／ × ${cnt.x}</div>
+  <div class="row" style="margin:8px 0"><label>並び替え</label><select id="sort"><option value="acc" ${sortBy==='acc'?'selected':''}>正答率が低い順</option><option value="cnt" ${sortBy==='cnt'?'selected':''}>出題回数が多い順</option><option value="mk" ${sortBy==='mk'?'selected':''}>評価（×→△→○）</option></select></div>
+  ${rows.length?'':'<div class="sub">まだ回答がありません。</div>'}`;
+  rows.slice(0,lim).forEach(r=>{h+=`<div class="wr"><div class="l"><b>${esc(r.w)}</b>　<span class="sub">${esc(r.m)}</span></div><div style="white-space:nowrap">${Math.round(r.acc*100)}%（${r.a-r.x}/${r.a}） ${r.l?SYM[r.l]:''}</div></div>`});
+  if(rows.length>lim)h+=`<div style="margin-top:10px"><button class="sm" id="more">さらに50件表示</button></div>`;
+  return h+'</div>';
+}
 function playV(){
   const q=play.q,Q=q.questions[play.i],o=play.order[play.i],N=q.questions.length;
   let h=`<div class="q-top"><span>問題 ${play.i+1} / ${N}</span><button class="sm" id="quit">中断</button></div><div class="bar"><i style="width:${(play.i+(play.done?1:0))/N*100}%"></i></div>`;
-  h+=`<div class="card"><div class="sub">${esc(Q.sub)}</div><div class="prompt ${Q.type==='cloze'?'s':''}">${esc(Q.prompt)}</div><div class="opts">`;
+  h+=`<div class="card"><div class="sub">${esc(Q.sub)}</div><div class="prompt ${Q.type==='cloze'?'s':''}">${esc(Q.prompt)}</div>`;
+  if(Q.type==='cloze'&&Q.hint)h+=`<div class="sub" style="margin-top:2px">訳：${esc(Q.hint)}</div>`;
+  h+=`<div class="opts">`;
   const cls=k=>play.done?(k===Q.ans?'ok':k===play.ans[play.i]?'ng':''):'';
   o.forEach((k,p)=>{h+=`<div class="opt ${cls(k)}"><b>${p+1}.</b> ${esc(Q.choices[k])}</div>`});
   h+='</div><div class="nums">';
@@ -201,17 +307,21 @@ function playV(){
     h+=`<div class="fb"><b class="${ok?'ok-t':'ng-t'}">${ok?'正解':'不正解'}</b>　<b>${esc(e.w)}</b>：${esc(e.m)}`;
     if(e.en)h+=`<div style="margin-top:6px">${esc(e.en)}<br><span class="sub">${esc(e.jp)}</span></div>`;
     if(e.note)h+=`<div class="sub" style="margin-top:6px">${esc(e.note)}</div>`;
-    h+=`</div><div style="margin-top:12px"><button class="pri" id="next" style="width:100%">${play.i+1<N?'次へ':'結果を見る'}</button></div>`;
+    h+=`</div><div class="sub" style="margin-top:12px">自己評価</div><div class="marks">${[['o','自信あり'],['t','うろ覚え'],['x','分からず']].map(([k,l])=>`<button class="mk ${play.mk===k?'sel':''}" data-m="${k}">${SYM[k]}<small>${l}</small></button>`).join('')}</div>
+    <div style="margin-top:12px"><button class="pri" id="next" style="width:100%">${play.i+1<N?'次へ':'結果を見る'}</button></div>`;
   }
   return h+'</div>';
 }
 function review(q,att){
-  return q.questions.map((x,i)=>{const ok=att.ans[i]===x.ans;return `<div class="rv"><b class="${ok?'ok-t':'ng-t'}">${ok?'○':'×'}</b> <b>${esc(x.exp.w)}</b>　${esc(x.exp.m)}${!ok&&att.ans[i]!=null?`<div class="sub">あなたの答え：${esc(x.choices[att.ans[i]])}</div>`:''}${x.exp.en?`<div class="sub">${esc(x.exp.en)}／${esc(x.exp.jp)}</div>`:''}</div>`}).join('');
+  const mk=att.marks||[];
+  return q.questions.map((x,i)=>{const ok=att.ans[i]===x.ans;return `<div class="rv"><b class="${ok?'ok-t':'ng-t'}">${ok?'正解':'不正解'}</b>${mk[i]?` 評価${SYM[mk[i]]}`:''}　<b>${esc(x.exp.w)}</b>　${esc(x.exp.m)}${!ok&&att.ans[i]!=null?`<div class="sub">あなたの答え：${esc(x.choices[att.ans[i]])}</div>`:''}${x.exp.en?`<div class="sub">${esc(x.exp.en)}／${esc(x.exp.jp)}</div>`:''}</div>`}).join('');
 }
 function result(){
-  const q=view.q,att=q.attempts[q.attempts.length-1],N=q.questions.length,miss=N-att.score;
-  return `<div class="card" style="text-align:center"><div class="sub">結果</div><div class="big">${att.score}<span style="font-size:22px"> / ${N}</span></div></div>
-  <div class="row"><button class="pri" id="again">もう一度同じクイズ</button>${miss?`<button id="wrong">間違えた${miss}問だけ復習</button>`:''}<button id="fresh">新しい5問</button><button id="hm">履歴へ</button></div>
+  const q=view.q,att=q.attempts[q.attempts.length-1],N=q.questions.length,mk=att.marks||[];
+  const weak=q.questions.filter((x,i)=>att.ans[i]!==x.ans||mk[i]==='t'||mk[i]==='x').length;
+  const c=k=>mk.filter(m=>m===k).length;
+  return `<div class="card" style="text-align:center"><div class="sub">結果</div><div class="big">${att.score}<span style="font-size:22px"> / ${N}</span></div><div class="sub">自己評価　○ ${c('o')} ／ △ ${c('t')} ／ × ${c('x')}</div></div>
+  <div class="row"><button class="pri" id="again">もう一度同じクイズ</button>${weak?`<button id="weak">不正解・△・×の${weak}問だけ復習</button>`:''}<button id="fresh">新しい問題</button><button id="hm">ホームへ</button></div>
   <div class="card">${review(q,att)}</div>`;
 }
 function detail(){
@@ -220,46 +330,52 @@ function detail(){
   <div class="card"><div>${fmt(q.created)} <span class="tag">${MODES[q.mode]}</span></div><div class="sub">${esc(q.deck)}</div>
   <div class="row" style="margin-top:12px"><button class="pri" id="again">再挑戦</button></div></div>
   <div class="card"><b>出題内容</b>${q.questions.map(x=>`<div class="rv"><b>${esc(x.exp.w)}</b>　${esc(x.exp.m)}</div>`).join('')}</div>`;
-  if(q.attempts.length)h+=`<div class="card"><b>挑戦記録</b>${q.attempts.slice().reverse().map((a,i)=>`<div class="rv">${q.attempts.length-i}回目　${fmt(a.t)}　<b>${a.score}/${q.questions.length}</b></div>`).join('')}</div>`;
+  if(q.attempts.length)h+=`<div class="card"><b>挑戦記録</b>${q.attempts.slice().reverse().map((a,i)=>{const m=a.marks||[],c=k=>m.filter(z=>z===k).length;return `<div class="rv">${q.attempts.length-i}回目　${fmt(a.t)}　<b>${a.score}/${q.questions.length}</b>${m.length?`　<span class="sub">○${c('o')} △${c('t')} ×${c('x')}</span>`:''}</div>`}).join('')}</div>`;
   return h;
 }
 
 /* ---------- render & events ---------- */
-function render(){
-  const a=$('app');
-  a.innerHTML=view.n==='home'?home():view.n==='play'?playV():view.n==='result'?result():detail();
-  window.scrollTo(0,0);
+function render(keep){
+  const a=$('app'),V={home,hist:histV,stats:statsV,play:playV,result,detail}[view.n];
+  a.innerHTML=V();
+  if(!keep)window.scrollTo(0,0);
   renderBar();
   const on=(id,fn)=>{const e=$(id);if(e)e.onclick=fn};
   const goHome=()=>{view={n:'home'};render()};
+  a.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{view={n:b.dataset.tab};render()});
   if(view.n==='home'){
     const dr=$('drop'),fi=$('file');
     on('pick',()=>fi.click());fi.onchange=()=>fi.files[0]&&readFile(fi.files[0]);
     dr.ondragover=e=>{e.preventDefault();dr.classList.add('on')};dr.ondragleave=()=>dr.classList.remove('on');
     dr.ondrop=e=>{e.preventDefault();dr.classList.remove('on');e.dataTransfer.files[0]&&readFile(e.dataTransfer.files[0])};
     const sel=$('deck');if(sel)sel.onchange=()=>{S.active=sel.value;save();render()};
-    on('go',()=>{const d=S.decks[S.active];start(genQuiz(d,$('mode').value,+$('lo').value,+$('hi').value))});
+    const readCfg=()=>{const c=S.cfg;c.mode=$('mode').value;c.target=$('target').value;c.pct=Math.max(0,Math.min(100,+$('pct').value||0));c.n=+$('nq').value;c.lo=$('lo').value;c.hi=$('hi').value;save()};
+    if($('target'))$('target').onchange=()=>{$('pctrow').style.display=$('target').value==='acc'?'flex':'none';readCfg()};
+    ['mode','pct','nq','lo','hi'].forEach(id=>{const e=$(id);if(e)e.onchange=readCfg});
+    on('go',()=>{readCfg();const q=genQuiz(S.decks[S.active],S.cfg);if(!q){busy='条件に合う単語がありません。出題対象や範囲を変えてください。';render();return}busy='';start(q)});
+  }else if(view.n==='hist'){
+    a.querySelectorAll('[data-hf]').forEach(b=>b.onclick=()=>{hf=b.dataset.hf;render(true)});
     a.querySelectorAll('[data-re]').forEach(b=>b.onclick=()=>start(S.quizzes.find(x=>x.id===b.dataset.re)));
     a.querySelectorAll('[data-dt]').forEach(b=>b.onclick=()=>{view={n:'detail',id:b.dataset.dt};render()});
+  }else if(view.n==='stats'){
+    a.querySelectorAll('[data-sf]').forEach(b=>b.onclick=()=>{sf=b.dataset.sf;lim=50;render(true)});
+    const s=$('sort');if(s)s.onchange=()=>{sortBy=s.value;render(true)};
+    on('more',()=>{lim+=50;render(true)});
   }else if(view.n==='play'){
     a.querySelectorAll('.num').forEach(b=>b.onclick=()=>answer(play.order[play.i][+b.dataset.p]));
+    a.querySelectorAll('.mk').forEach(b=>b.onclick=()=>{play.mk=b.dataset.m;render(true)});
     on('next',next);on('quit',()=>{play=null;goHome()});
   }else if(view.n==='result'){
     const q=view.q,att=q.attempts[q.attempts.length-1];
     on('again',()=>start(q));on('hm',goHome);
-    on('wrong',()=>start(wrongQuiz(q,att)));
-    on('fresh',()=>{const d=S.decks[q.deck];if(d)start(genQuiz(d,q.mode==='review'?'mix':q.mode,q.range[0],q.range[1]));else goHome()});
+    on('weak',()=>start(weakQuiz(q,att)));
+    on('fresh',()=>{const d=S.decks[q.deck];const nq=d&&genQuiz(d,{...S.cfg,mode:q.mode==='review'?'mix':q.mode,target:'all'});if(nq)start(nq);else goHome()});
   }else{
     const q=S.quizzes.find(x=>x.id===view.id);
-    on('hm',goHome);on('again',()=>start(q));
-    on('del',()=>{if($('del').dataset.c){S.quizzes=S.quizzes.filter(x=>x!==q);save();sync.delQuiz(q);goHome()}else{$('del').dataset.c=1;$('del').textContent='もう一度押すと削除'}});
+    on('hm',()=>{view={n:'hist'};render()});on('again',()=>start(q));
+    on('del',()=>{if($('del').dataset.c){S.quizzes=S.quizzes.filter(x=>x!==q);save();sync.delQuiz(q);view={n:'hist'};render()}else{$('del').dataset.c=1;$('del').textContent='もう一度押すと削除'}});
   }
 }
-document.addEventListener('keydown',e=>{
-  if(view.n!=='play'||!play)return;
-  if(!play.done&&/^[1-4]$/.test(e.key))answer(play.order[play.i][+e.key-1]);
-  else if(play.done&&(e.key==='Enter'||e.key===' ')){e.preventDefault();next()}
-});
 
 function renderBar(){
   const b=$('bar');if(!b)return;
@@ -318,7 +434,7 @@ async function initSync(){
         if(loc&&loc.v===m.v)items=loc.items;
         else{items=[];for(let k=0;k<m.chunks;k++){const p=await Fs.getDoc(uref('decks',s.id,'parts','p'+k));items.push(...JSON.parse(p.data().items))}}
         const cs=JSON.parse(m.stats||'{}'),ls=loc?loc.stats||{}:{},st={};
-        for(const w of new Set([...Object.keys(cs),...Object.keys(ls)])){const a=cs[w]||{a:0,x:0},b=ls[w]||{a:0,x:0};st[w]={a:Math.max(a.a,b.a),x:Math.max(a.x,b.x)}}
+        Object.assign(st,mergeSt(cs,ls));
         S.decks[m.name]={name:m.name,items,stats:st,v:m.v};
         await upStats(S.decks[m.name]);
       }
@@ -354,6 +470,15 @@ async function initSync(){
     });
   }catch(e){console.error('sync unavailable',e)}
 }
+
+document.addEventListener('keydown',e=>{
+  if(view.n!=='play'||!play)return;
+  if(!play.done&&/^[1-4]$/.test(e.key))answer(play.order[play.i][+e.key-1]);
+  else if(play.done){
+    if(e.key==='Enter'||e.key===' '){e.preventDefault();next()}
+    else if(/^[1-3]$/.test(e.key)){play.mk=['o','t','x'][+e.key-1];render(true)}
+  }
+});
 load();render();initSync();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 </script>
